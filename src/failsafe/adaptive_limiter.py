@@ -428,10 +428,13 @@ class AdaptiveLimiter:
                 raise LimitExceeded(self.limit)
             return None
         level = self._prioritizer.level_for(priority)
-        if not self._can_acquire_at_level(level):
-            raise LimitExceeded(self.limit)
+        admitted = self._can_acquire_at_level(level)
+        # Record while overloaded whether or not we admit: sampling admitted levels alone
+        # skews the threshold high and keeps rejecting after the limiter recovers.
         if self._semaphore.is_full:
             self._prioritizer.level_tracker.record_level(level)
+        if not admitted:
+            raise LimitExceeded(self.limit)
         return level
 
     def try_acquire_permit(self) -> _Permit | None:
