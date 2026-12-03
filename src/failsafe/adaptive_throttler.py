@@ -281,14 +281,13 @@ class AdaptiveThrottler:
         """Reject below the prioritizer's threshold, letting a trickle through anyway."""
         assert self._prioritizer is not None
         level = self._prioritizer.level_for(priority)
+        # Every offered level, admitted or not: the threshold is a quantile of these, and
+        # admitted levels alone skew high and keep shedding after the backend recovers.
+        self._prioritizer.level_tracker.record_level(level)
         if level >= self._prioritizer.rejection_threshold:
-            self._prioritizer.level_tracker.record_level(level)
             return False
         # Even fully throttled, some share is admitted so low priorities cannot starve.
-        if self._rng.random() < 1.0 - self._max_rejection_rate:
-            self._prioritizer.level_tracker.record_level(level)
-            return False
-        return True
+        return self._rng.random() >= 1.0 - self._max_rejection_rate
 
     def try_acquire_permit(self, priority: Priority | None = None) -> bool:
         """Attempt to acquire a permit, without raising.

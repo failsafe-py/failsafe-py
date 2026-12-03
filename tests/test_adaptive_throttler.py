@@ -6,7 +6,15 @@ import random
 
 import pytest
 
-from failsafe import AdaptiveThrottler, AsyncFailsafe, Failsafe, RetryPolicy, ThrottleExceeded
+from failsafe import (
+    AdaptiveThrottler,
+    AsyncFailsafe,
+    Failsafe,
+    Priority,
+    RetryPolicy,
+    ThrottleExceeded,
+    throttle_prioritizer,
+)
 from failsafe._core import FakeClock, Outcome
 from failsafe.adaptive_throttler import _compute_rejection_rate
 
@@ -285,3 +293,33 @@ class TestComputeRejectionRate:
         assert healthy == 0.0
         assert struggling > healthy
         assert unhealthy > struggling
+
+
+class TestPrioritizedLevelSampling:
+    """The rejection threshold is a quantile over recorded levels.
+
+    Recording only the levels of admitted requests drops the low tail of the sample,
+    so the quantile sits higher than the offered traffic warrants and the throttler
+    sheds more than its rejection rate asks. Upstream: aire-dot-ai/core#12373.
+    """
+
+    def test_records_the_levels_it_rejects(self) -> None:
+        prioritizer = throttle_prioritizer()
+        throttler = AdaptiveThrottler(
+            failure_rate_threshold=0.1,
+            execution_threshold=1,
+            max_rejection_rate=0.9,
+        ).prioritized_by(prioritizer)
+
+        for _ in range(50):
+            throttler.record_failure()
+        for _ in range(3):
+            for _ in range(300):
+                with contextlib.suppress(ThrottleExceeded):
+                    throttler.acquire_permit(Priority.MEDIUM)
+            prioritizer.calibrate()
+
+        # MEDIUM offers spread evenly across its 100 levels, so a faithful sample
+        # puts p90 around 290. Recording admissions only loses the rejected low end
+        # and drags the quantile up to ~295, above everything the rate asked to shed.
+        assert prioritizer.level_tracker.get_level(0.9) < 292
