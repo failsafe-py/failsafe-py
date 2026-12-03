@@ -1,6 +1,6 @@
 [project]
 name = "failsafe-py"
-version = "0.1.2"
+version = "0.2.0"
 description = "Fault tolerance and resilience policies for Python"
 readme = "README-pypi.md"
 requires-python = ">=3.11"
